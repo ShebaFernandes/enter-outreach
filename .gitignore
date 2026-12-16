@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Local database
+db.sqlite3
+
+# Frontend
+node_modules/
+dist/
+
+# Testing
+.pytest_cache/
+.coverage
+
+# macOS
+.DS_Store
+# Local credentials, certificates and build metadata
+*.pem
+*.key
+*.p12
+*.tsbuildinfo
