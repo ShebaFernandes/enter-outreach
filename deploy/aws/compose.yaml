@@ -1,0 +1,81 @@
+# Isolated Outreach stack only. Do not run in or reuse the recruiter website stack.
+name: enter-outreach-production
+x-logging: &bounded-logs
+  driver: json-file
+  options: {max-size: '10m', max-file: '3'}
+services:
+  db:
+    logging: *bounded-logs
+    image: postgres:16
+    restart: unless-stopped
+    env_file: .env.database
+    environment:
+      POSTGRES_DB: enter_outreach_production
+      POSTGRES_USER: enter_outreach
+    volumes:
+      - outreach_production_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U enter_outreach -d enter_outreach_production']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # No database port is exposed to the internet or host.
+  web:
+    logging: *bounded-logs
+    image: ${OUTREACH_RELEASE_IMAGE:-enter-outreach-release:review}
+    build:
+      context: ../..
+      dockerfile: deploy/aws/Dockerfile
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DB_HOST: db
+      DB_PORT: '5432'
+      DB_NAME: enter_outreach_production
+      DB_USER: ${OUTREACH_APP_DB_USER:-outreach_app}
+      DB_PASSWORD: ${DB_PASSWORD:?Set a separate production database password}
+      OUTREACH_DB_SSLMODE: disable
+    depends_on:
+      db: {condition: service_healthy}
+    expose: ['10000']
+  worker:
+    logging: *bounded-logs
+    image: ${OUTREACH_RELEASE_IMAGE:-enter-outreach-release:review}
+    restart: unless-stopped
+    command: [python, manage.py, run_outreach_worker]
+    env_file: .env.production
+    environment:
+      # Free-source/delivery scheduling never needs paid discovery or AI keys.
+      HUNTER_API_KEY: ''
+      THEIRSTACK_API_KEY: ''
+      GEMINI_API_KEY: ''
+      PREDICTLEADS_API_KEY: ''
+      PREDICTLEADS_API_TOKEN: ''
+      OUTREACH_MANUAL_PROVIDER_VALIDATION_APPROVED: 'false'
+      OUTREACH_MANUAL_PROVIDERS: ''
+      OUTREACH_AI_PROVIDER: disabled
+      OUTREACH_REPLY_AI_PROVIDER: disabled
+      DB_HOST: db
+      DB_PORT: '5432'
+      DB_NAME: enter_outreach_production
+      DB_USER: ${OUTREACH_APP_DB_USER:-outreach_app}
+      DB_PASSWORD: ${DB_PASSWORD:?Set a separate production database password}
+      OUTREACH_DB_SSLMODE: disable
+    depends_on:
+      db: {condition: service_healthy}
+  proxy:
+    logging: *bounded-logs
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      OUTREACH_HOST: ${OUTREACH_HOST:?Set the approved Outreach subdomain}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - outreach_caddy_data:/data
+      - outreach_caddy_config:/config
+    depends_on: [web]
+volumes:
+  outreach_production_postgres:
+  outreach_caddy_data:
+  outreach_caddy_config:

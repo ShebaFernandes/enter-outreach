@@ -26,3 +26,23 @@ dist/
 *.key
 *.p12
 *.tsbuildinfo
+
+# Private production configuration and backups
+deploy/**/.env.production
+*.dump
+*.backup
+
+# Private local database recovery material
+.local-backups/
+
+# Local validation artifacts and provider/deployment receipts (retain on disk)
+docs/**/*.png
+docs/**/*.jpg
+docs/**/*.jpeg
+docs/**/*.html
+docs/**/*.gz
+docs/**/*.json
+docs/**/*.txt
+docs/**/*.sha256
+!docs/openapi.json
+!docs/manager-templates/approved-templates.json

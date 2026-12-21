@@ -1,0 +1,8 @@
+[Unit]
+Description=ENTER Outreach operational failure notification
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/enter-outreach/operations.env
+ExecStart=/bin/sh /opt/enter-outreach/current/deploy/aws/notify-failure.sh
+UMask=0077

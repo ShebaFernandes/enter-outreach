@@ -1,4 +1,4 @@
-"""Local mock discovery and CSV ingestion. No network calls or scraping."""
+"""Manual/CSV ingestion plus bounded, explicitly configured discovery providers."""
 import calendar
 import csv
 import io
@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
+from django.conf import settings
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from .models import Company, Contact, Evidence, BusinessSignal, Lead, LeadStatusHistory, DiscoverySchedule
@@ -22,11 +23,15 @@ class DiscoveryInput(serializers.Serializer):
     source = serializers.CharField(max_length=200)
     source_url = serializers.URLField(max_length=1000)
     evidence = serializers.CharField(max_length=10000)
-    detected_at = serializers.DateTimeField()
-    contact_name = serializers.CharField(max_length=200)
+    detected_at = serializers.DateTimeField(default=timezone.now)
+    contact_name = serializers.CharField(max_length=200,required=False,default='',allow_blank=True)
     title = serializers.CharField(max_length=200, required=False, default='', allow_blank=True)
-    email = serializers.EmailField()
+    email = serializers.EmailField(required=False,default='',allow_blank=True)
     email_verification_status = serializers.ChoiceField(choices=['unverified', 'unknown'], default='unverified', required=False)
+    def validate(self,attrs):
+        if bool(attrs.get('contact_name')) != bool(attrs.get('email')):
+            raise ValidationError('Provide both contact name and email, or leave both blank. Never guess a contact.')
+        return attrs
     def validate_domain(self, value):
         try:
             return normalize_domain(value)
@@ -51,13 +56,17 @@ def ingest(row, actor, mock=False):
     company, created_company = Company.objects.get_or_create(domain=row['domain'], defaults={
         'name': row['company_name'], 'country': row['country'], 'sector': row['sector'], 'owner': actor})
     company = Company.objects.select_for_update().get(pk=company.pk)
+    if company.canonical_company_id:
+        raise ValidationError('This company is retained identity history. Use the canonical company.')
     if not actor.is_administrator and company.owner_id != actor.pk:
         raise PermissionDenied('Company unavailable; ask an administrator to review ownership.')
     if created_company:
         audit(actor, 'discovery_company', company)
-    contact, created_contact = Contact.objects.get_or_create(company=company, email__iexact=row['email'], defaults={
-        'email': row['email'], 'name': row['contact_name'], 'title': row['title'],
-        'email_verification_status': 'mock_verified' if mock else row['email_verification_status']})
+    contact=None;created_contact=False
+    if row.get('email'):
+        contact, created_contact = Contact.objects.get_or_create(company=company, email__iexact=row['email'], defaults={
+            'email': row['email'], 'name': row['contact_name'], 'title': row['title'],
+            'email_verification_status': 'mock_verified' if mock else row['email_verification_status']})
     if created_contact:
         audit(actor, 'discovery_contact', contact)
     key = source_key(row['source_url'])
@@ -71,10 +80,15 @@ def ingest(row, actor, mock=False):
         signal = BusinessSignal.objects.create(company=company, evidence=evidence, kind=row['kind'],
             summary=row['evidence'][:1000], detected_at=row['detected_at'], decision_maker=contact)
         audit(actor, 'discovery_signal', signal, {'mock': mock, 'talent_outreach_disabled': row['kind'] == 'talent'})
+    elif contact and not signal.decision_maker_id:
+        signal.decision_maker=contact;signal.save(update_fields=['decision_maker','updated_at'])
+        audit(actor,'discovery_link_contact',signal)
     lead, created_lead = Lead.objects.get_or_create(company=company, defaults={'contact': contact, 'owner': company.owner})
     if created_lead:
         LeadStatusHistory.objects.create(lead=lead, actor=actor, to_status=lead.status, reason='Discovery import')
         audit(actor, 'discovery_lead', lead)
+    elif contact and lead.contact_id is None:
+        lead.contact=contact;lead.save(update_fields=['contact','updated_at'])
     return signal, {'companies_created': int(created_company), 'contacts_created': int(created_contact),
                     'signals_created': int(created_signal), 'duplicates': int(not created_signal)}
 
@@ -94,7 +108,7 @@ def mock_rows():
     return rows
 
 @transaction.atomic
-def run_discovery(actor):
+def run_mock_discovery(actor):
     result = {'companies_created': 0, 'contacts_created': 0, 'signals_created': 0, 'duplicates': 0, 'unavailable': 0}
     for row in mock_rows():
         try:
@@ -104,6 +118,36 @@ def run_discovery(actor):
             continue
         for key, value in counts.items():
             result[key] += value
+    return result
+
+def run_discovery(actor):
+    if settings.DISCOVERY_PROVIDER=='mock':return run_mock_discovery(actor)
+    if settings.DISCOVERY_PROVIDER!='live':raise ValidationError('Unknown discovery provider configuration.')
+    # Claim a bounded run before network requests, using the existing schedule record.
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=actor.pk)
+        schedule,_=DiscoverySchedule.objects.get_or_create(owner=actor)
+        now=timezone.now()
+        if schedule.last_run_at and (now-schedule.last_run_at).total_seconds()<settings.DISCOVERY_MIN_RUN_SECONDS:
+            return {'companies_created':0,'contacts_created':0,'signals_created':0,'duplicates':0,
+                    'mode':'live','held':True,'detail':'Discovery cooldown: at most one run per hour. No API requests made.'}
+        schedule.last_run_at=now;schedule.last_result={**schedule.last_result,'mode':'live','running':True}
+        schedule.save(update_fields=['last_run_at','last_result','updated_at'])
+    from .discovery_providers import run_live
+    try:result=run_live(actor)
+    except Exception:
+        result={'companies_created':0,'contacts_created':0,'signals_created':0,'duplicates':0,'mode':'live','source_reports':[{'provider':'Scheduler','status':'error','detail':'Discovery failed; check local logs. No automatic retry.'}]}
+    with transaction.atomic():
+        schedule=DiscoverySchedule.objects.select_for_update().get(owner=actor)
+        previous_success=schedule.last_result.get('provider_success',{})
+        for report in result.get('source_reports',[]):
+            if report.get('status')=='ok':previous_success[report['provider']]=timezone.now().isoformat()
+        result['provider_success']=previous_success
+        result['last_success']=timezone.now().isoformat() if result.get('companies_created') or result.get('signals_created') or any(v.get('status')=='ok' for v in result.get('source_reports',[])) else schedule.last_result.get('last_success')
+        schedule.last_result=result
+        if schedule.enabled:schedule.next_run_at=next_due(timezone.now(),schedule.frequency)
+        schedule.save(update_fields=['last_result','next_run_at','updated_at'])
+        audit(actor,'live_discovery',schedule,result)
     return result
 
 def parse_csv(text):
@@ -154,18 +198,24 @@ def next_due(now, frequency):
         return now.replace(year=year, month=month, day=min(now.day, calendar.monthrange(year,month)[1]))
     return now + timedelta(days=7 if frequency == 'weekly' else 1)
 
-@transaction.atomic
 def tick_schedule(schedule_id):
-    # Workers skip a row already claimed by another worker. Lock order remains user then schedule.
     owner_id = DiscoverySchedule.objects.values_list('owner_id', flat=True).get(pk=schedule_id)
-    get_user_model().objects.select_for_update().get(pk=owner_id)
-    schedule = DiscoverySchedule.objects.select_for_update(skip_locked=True).filter(pk=schedule_id).first()
-    now = timezone.now()
-    if not schedule or not schedule.enabled or schedule.next_run_at > now or not schedule.owner.is_active:
-        return None
-    schedule.last_result = run_discovery(schedule.owner)
-    schedule.last_run_at = now
-    schedule.next_run_at = next_due(now, schedule.frequency)
-    schedule.save(update_fields=['last_result','last_run_at','next_run_at','updated_at'])
-    audit(schedule.owner, 'scheduled_discovery', schedule, schedule.last_result)
-    return schedule.last_result
+    with transaction.atomic():
+        owner=get_user_model().objects.select_for_update().get(pk=owner_id)
+        schedule=DiscoverySchedule.objects.select_for_update(skip_locked=True).filter(pk=schedule_id).first()
+        now=timezone.now()
+        if not schedule or not schedule.enabled or schedule.next_run_at>now or not owner.is_active:return None
+        # Commit the claim before any provider request. A second worker sees a future due date.
+        schedule.next_run_at=next_due(now,schedule.frequency)
+        schedule.save(update_fields=['next_run_at','updated_at'])
+    try:result=run_discovery(owner)
+    except Exception:
+        result={'error':'Scheduled discovery failed; no immediate retry.','source_reports':[{'provider':'Scheduler','status':'error','detail':'Scheduled discovery failed.'}]}
+    with transaction.atomic():
+        schedule=DiscoverySchedule.objects.select_for_update().get(pk=schedule_id)
+        if not result.get('held'):
+            schedule.last_result=result
+            schedule.last_run_at=now
+            schedule.save(update_fields=['last_result','last_run_at','updated_at'])
+        audit(owner,'scheduled_discovery',schedule,result)
+    return result

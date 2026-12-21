@@ -2178,6 +2178,1042 @@
         "security": []
       }
     },
+    "/api/v1/opportunities/": {
+      "get": {
+        "summary": "Company-level opportunities; real records by default",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "next": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "previous": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OpportunitySerializer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ordering",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Add opportunity; detect date automatically, reuse domain",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpportunityInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities/{id}/": {
+      "get": {
+        "summary": "Shared company details, signals, contacts and readiness",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpportunitySerializer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/filter-options/": {
+      "get": {
+        "summary": "Ownership-scoped location and evidence source choices for Opportunities filters",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities/metrics/": {
+      "get": {
+        "summary": "Scoped companies, needs-review, needs-contact and ready-for-outreach counts",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities/providers/": {
+      "get": {
+        "summary": "Actual provider operation statuses and credit reservations",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities/{id}/qualify/": {
+      "post": {
+        "summary": "qualify; ownership enforced, paid providers require explicit credit confirmation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/review-evidence/": {
+      "post": {
+        "summary": "review-evidence; ownership enforced, paid providers require explicit credit confirmation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/contacts/": {
+      "post": {
+        "summary": "contacts; ownership enforced, paid providers require explicit credit confirmation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/primary-contact/": {
+      "post": {
+        "summary": "primary-contact; ownership enforced, paid providers require explicit credit confirmation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/find-contacts/": {
+      "post": {
+        "summary": "find-contacts; ownership enforced, paid providers require explicit credit confirmation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/verify-contact/": {
+      "post": {
+        "summary": "verify-contact; ownership enforced, paid providers require explicit credit confirmation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/prepare-outreach/": {
+      "post": {
+        "summary": "prepare-outreach; ownership enforced, paid providers require explicit credit confirmation",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/overview/": {
+      "patch": {
+        "summary": "Update company details and known board tokens",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/history/": {
+      "get": {
+        "summary": "Scoped company history",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "next": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "previous": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ordering",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/{id}/communications/": {
+      "get": {
+        "summary": "Scoped company communications",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "next": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "previous": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ordering",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/broader-discovery/": {
+      "post": {
+        "summary": "One confirmed TheirStack request, maximum 5 jobs; no retry",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/opportunities/preview-clients/": {
+      "post": {
+        "summary": "Validate previous-client CSV without saving; count existing rows and errors",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CSVInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities/clients-template/": {
+      "get": {
+        "summary": "Download previous-client CSV header template",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities/previous-clients/": {
+      "post": {
+        "summary": "Import previous clients CSV and match current hiring evidence",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CSVInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/discovery/": {
       "get": {
         "summary": "Scoped discovery records",
@@ -2354,7 +3390,7 @@
     },
     "/api/v1/discovery/run/": {
       "post": {
-        "summary": "Run fictional mock discovery",
+        "summary": "Run configured free public discovery sources",
         "responses": {
           "200": {
             "description": "Success",
@@ -2562,7 +3598,7 @@
         }
       },
       "patch": {
-        "summary": "Configure own mock discovery schedule",
+        "summary": "Configure own discovery schedule",
         "responses": {
           "200": {
             "description": "Success",
@@ -3591,7 +4627,7 @@
     },
     "/api/v1/email-templates/variables/": {
       "get": {
-        "summary": "Supported merge variables",
+        "summary": "Merge variables, AI mode and aggregate usage limits",
         "responses": {
           "200": {
             "description": "Success",
@@ -3804,9 +4840,61 @@
         }
       }
     },
+    "/api/v1/email-drafts/manual/": {
+      "post": {
+        "summary": "Save user-written draft without AI or approval; existing email is preserved.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualDraftInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/email-drafts/generate/": {
       "post": {
-        "summary": "Generate up to 50 recipient drafts, skip existing",
+        "summary": "Mock/templates: up to 50 drafts. Live Gemini: one explicitly confirmed recipient, quota checked, no retry.",
         "responses": {
           "200": {
             "description": "Success",
@@ -6009,6 +7097,427 @@
         ],
         "security": []
       }
+    },
+    "/api/v1/email-drafts/{id}/submit/": {
+      "post": {
+        "summary": "Submit current draft revision for review",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftDetailSerializer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitDraftInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/unread-count/": {
+      "get": {
+        "summary": "Count scoped conversations unread by the current user",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        }
+      }
+    },
+    "/api/v1/conversations/{id}/read/": {
+      "post": {
+        "summary": "Mark this conversation read for the current user",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationSerializer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}/unread/": {
+      "post": {
+        "summary": "Mark this conversation unread for the current user",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationSerializer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/conversations/{id}/reply-draft/": {
+      "post": {
+        "summary": "Save a manual reply draft; explicit submission and approval required",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftDetailSerializer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyDraftInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/broader-discovery/": {
+      "post": {
+        "summary": "India hiring discovery; HQ separate from job location; up to five credits only after confirmation; cached reuse is free",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedDiscoveryInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/predictleads-discovery/": {
+      "post": {
+        "summary": "Official PredictLeads v3; up to five records; explicit credits, no pagination, no retry; unknown HQ requires administrator review",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictLeadsDiscoveryInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/{id}/review-evidence/": {
+      "post": {
+        "summary": "Administrator review; HQ evidence required for unknown bases; explicit US headquarters and India expansion confirmation required for US exception",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "403": {
+            "description": "Authentication, role or CSRF denied"
+          },
+          "404": {
+            "description": "Not found or outside ownership scope"
+          },
+          "409": {
+            "description": "Constraint conflict"
+          },
+          "429": {
+            "description": "Rate limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceEvidenceReviewInput"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6020,6 +7529,113 @@
       }
     },
     "schemas": {
+      "OpportunityInput": {
+        "type": "object",
+        "properties": {
+          "company_name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "funding",
+              "niche_hiring",
+              "long_open",
+              "leadership",
+              "india_expansion",
+              "reactivation"
+            ]
+          },
+          "source_url": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_name",
+          "domain",
+          "kind",
+          "source_url",
+          "evidence"
+        ]
+      },
+      "OpportunitySerializer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "readOnly": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string"
+          },
+          "sector": {
+            "type": "string"
+          },
+          "is_previous_client": {
+            "type": "boolean"
+          },
+          "greenhouse_board": {
+            "type": "string"
+          },
+          "lever_board": {
+            "type": "string"
+          },
+          "primary_contact": {
+            "type": "string",
+            "readOnly": true
+          },
+          "triggers": {
+            "type": "string",
+            "readOnly": true
+          },
+          "opportunity_status": {
+            "type": "string",
+            "readOnly": true
+          },
+          "readiness": {
+            "type": "string",
+            "readOnly": true
+          },
+          "signal_count": {
+            "type": "string",
+            "readOnly": true
+          },
+          "is_demo": {
+            "type": "string",
+            "readOnly": true
+          },
+          "workflow": {
+            "type": "string",
+            "readOnly": true
+          },
+          "signals": {
+            "type": "string",
+            "readOnly": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
       "CompanySerializer": {
         "type": "object",
         "properties": {
@@ -6087,6 +7703,7 @@
               "unverified",
               "mock_verified",
               "verified",
+              "accept_all",
               "invalid",
               "unknown"
             ]
@@ -6099,6 +7716,18 @@
           },
           "email_verification_provider": {
             "type": "string",
+            "readOnly": true
+          },
+          "source": {
+            "type": "string",
+            "readOnly": true
+          },
+          "source_url": {
+            "type": "string",
+            "readOnly": true
+          },
+          "decision_maker_confirmed": {
+            "type": "boolean",
             "readOnly": true
           },
           "created_at": {
@@ -6141,6 +7770,12 @@
           "detected_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
           },
           "verification_status": {
             "type": "string",
@@ -6240,6 +7875,22 @@
             "type": "string",
             "format": "date-time",
             "readOnly": true
+          },
+          "is_active": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
           }
         },
         "required": [
@@ -6508,10 +8159,7 @@
           "kind",
           "source",
           "source_url",
-          "evidence",
-          "detected_at",
-          "contact_name",
-          "email"
+          "evidence"
         ]
       },
       "DiscoveryOutput": {
@@ -6556,6 +8204,25 @@
           "outreach_disabled": {
             "type": "string",
             "readOnly": true
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "provider": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -6590,6 +8257,14 @@
           },
           "last_result": {
             "type": "object",
+            "readOnly": true
+          },
+          "source_mode": {
+            "type": "string",
+            "readOnly": true
+          },
+          "source_label": {
+            "type": "string",
             "readOnly": true
           }
         },
@@ -6650,6 +8325,32 @@
           },
           "follow_up_days": {
             "type": "object"
+          },
+          "email_template": {
+            "type": "string",
+            "nullable": true
+          },
+          "next_run_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
+          },
+          "last_run_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
+          },
+          "schedule_anchor_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true,
+            "nullable": true
+          },
+          "run_history": {
+            "type": "object",
+            "readOnly": true
           },
           "owner": {
             "type": "string",
@@ -6781,6 +8482,10 @@
       "DraftSerializer": {
         "type": "object",
         "properties": {
+          "sender_account": {
+            "type": "string",
+            "readOnly": true
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6820,6 +8525,7 @@
           "status": {
             "type": "string",
             "enum": [
+              "draft",
               "pending",
               "approved",
               "rejected",
@@ -6831,6 +8537,10 @@
           },
           "step": {
             "type": "integer"
+          },
+          "in_reply_to": {
+            "type": "string",
+            "nullable": true
           },
           "provider": {
             "type": "string"
@@ -6857,6 +8567,10 @@
       "DraftDetailSerializer": {
         "type": "object",
         "properties": {
+          "sender_account": {
+            "type": "string",
+            "readOnly": true
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6896,6 +8610,7 @@
           "status": {
             "type": "string",
             "enum": [
+              "draft",
               "pending",
               "approved",
               "rejected",
@@ -6907,6 +8622,10 @@
           },
           "step": {
             "type": "integer"
+          },
+          "in_reply_to": {
+            "type": "string",
+            "nullable": true
           },
           "provider": {
             "type": "string"
@@ -7018,6 +8737,32 @@
         },
         "required": []
       },
+      "ManualDraftInput": {
+        "type": "object",
+        "properties": {
+          "recipient_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "body_html": {
+            "type": "string"
+          },
+          "cta_label": {
+            "type": "string"
+          },
+          "cta_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipient_id",
+          "subject",
+          "body_html"
+        ]
+      },
       "GenerateInput": {
         "type": "object",
         "properties": {
@@ -7034,6 +8779,9 @@
           },
           "context": {
             "$ref": "#/components/schemas/ContextInput"
+          },
+          "confirm_ai_usage": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7073,6 +8821,9 @@
           },
           "context": {
             "$ref": "#/components/schemas/ContextInput"
+          },
+          "confirm_ai_usage": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -7430,7 +9181,10 @@
               "follow_up_later",
               "out_of_office",
               "unsubscribe",
-              "unclear"
+              "unclear",
+              "information_requested",
+              "wrong_contact",
+              "needs_review"
             ]
           },
           "classification_source": {
@@ -7440,6 +9194,9 @@
             "type": "string"
           },
           "classification_history": {
+            "type": "object"
+          },
+          "classification_details": {
             "type": "object"
           },
           "simulated": {
@@ -7500,7 +9257,10 @@
               "follow_up_later",
               "out_of_office",
               "unsubscribe",
-              "unclear"
+              "unclear",
+              "information_requested",
+              "wrong_contact",
+              "needs_review"
             ]
           },
           "reason": {
@@ -7515,6 +9275,22 @@
       "ConversationSerializer": {
         "type": "object",
         "properties": {
+          "unread": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "latest_subject": {
+            "type": "string",
+            "readOnly": true
+          },
+          "latest_preview": {
+            "type": "string",
+            "readOnly": true
+          },
+          "latest_at": {
+            "type": "string",
+            "readOnly": true
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -7732,6 +9508,112 @@
           "campaign_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "SubmitDraftInput": {
+        "type": "object",
+        "required": [
+          "expected_revision"
+        ],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "ReplyDraftInput": {
+        "type": "object",
+        "required": [
+          "reply_id",
+          "body_html"
+        ],
+        "properties": {
+          "reply_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "body_html": {
+            "type": "string",
+            "maxLength": 50000
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "ConfirmedDiscoveryInput": {
+        "type": "object",
+        "properties": {
+          "confirm_credits": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "PredictLeadsDiscoveryInput": {
+        "type": "object",
+        "required": [
+          "signal"
+        ],
+        "properties": {
+          "signal": {
+            "type": "string",
+            "enum": [
+              "funding",
+              "hiring",
+              "leadership",
+              "expansion"
+            ]
+          },
+          "confirm_credits": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "WorkspaceEvidenceReviewInput": {
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "status",
+          "note"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "rejected",
+              "unverified"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "hq_country": {
+            "type": "string",
+            "enum": [
+              "India",
+              "United States"
+            ]
+          },
+          "hq_source_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "confirm_headquarters": {
+            "type": "boolean"
+          },
+          "confirm_us_india_expansion": {
+            "type": "boolean"
           }
         }
       }

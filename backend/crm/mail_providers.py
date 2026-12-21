@@ -45,7 +45,7 @@ def oauth_flow(**kwargs):
 def begin_oauth(request):
     flow=oauth_flow(autogenerate_code_verifier=True)
     state=secrets.token_urlsafe(32)
-    url,_=flow.authorization_url(state=state,access_type='offline',prompt='consent',include_granted_scopes='false')
+    url,_=flow.authorization_url(state=state,access_type='offline',prompt='consent',include_granted_scopes='false',**({'login_hint':settings.OUTREACH_SENDER_EMAIL} if settings.OUTREACH_SENDER_EMAIL else {}))
     request.session['gmail_oauth']={'state':state,'owner':request.user.pk,'expires':time.time()+600,
         'verifier':encrypt_tokens({'value':flow.code_verifier})}
     return url
@@ -114,8 +114,10 @@ class RealGmail:
             raise PermanentSendError('Real sending is disabled.')
         session=self.session(message.account)
         payload={'raw':base64.urlsafe_b64encode(mime).decode()}
-        if message.draft.step:
-            first=OutboundMessage.objects.filter(draft__recipient=message.draft.recipient,draft__step=0,state='sent').first()
+        if message.draft.in_reply_to_id:
+            payload['threadId']=message.draft.in_reply_to.provider_thread_id
+        elif message.draft.step:
+            first=OutboundMessage.objects.filter(draft__recipient=message.draft.recipient,draft__step=0,draft__in_reply_to__isnull=True,state='sent').first()
             if first and first.provider_thread_id:payload['threadId']=first.provider_thread_id
         try:
             response=session.post('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',json=payload,timeout=20,allow_redirects=False)
@@ -166,9 +168,13 @@ class RealGmail:
                     from .email_content import sanitize,plain_text
                     body=plain_text(sanitize(str(body)))
                 events.append({'message_id':str(message.pk),'provider_message_id':item['id'],'provider_thread_id':message.provider_thread_id,
-                    'sender':sender,'body':str(body)[:10000],'event_kind':'reply','received_at':datetime.fromtimestamp(int(item.get('internalDate',str(int(time.time()*1000))))/1000,tz=dt_timezone.utc)})
+                    'rfc_message_id':str(parsed.get('Message-ID',''))[:250],'sender':sender,'body':str(body)[:10000],'automated':headers.get('auto-submitted','no').lower()!='no' or headers.get('precedence','').lower() in ['bulk','list','junk'],'event_kind':'reply','received_at':datetime.fromtimestamp(int(item.get('internalDate',str(int(time.time()*1000))))/1000,tz=dt_timezone.utc)})
         # A real DSN must identify both our stable Message-ID and final recipient.
-        bounces=session.get('https://gmail.googleapis.com/gmail/v1/users/me/messages',params={'q':'newer_than:30d (from:mailer-daemon OR from:postmaster)','maxResults':50},timeout=15)
+        tracked_ids=list(OutboundMessage.objects.filter(account=account,state='sent').exclude(rfc_message_id='').order_by('-sent_at').values_list('rfc_message_id',flat=True)[:100])
+        if not tracked_ids:
+            self.store_refreshed(account,session);return events
+        bounce_query='newer_than:30d (from:mailer-daemon OR from:postmaster) ('+' OR '.join('"'+value.strip('<>')+'"' for value in tracked_ids)+')'
+        bounces=session.get('https://gmail.googleapis.com/gmail/v1/users/me/messages',params={'q':bounce_query,'maxResults':50},timeout=15)
         bounces.raise_for_status()
         for item in bounces.json().get('messages',[]):
             raw=session.get('https://gmail.googleapis.com/gmail/v1/users/me/messages/'+quote(item['id'],safe=''),params={'format':'raw'},timeout=15)

@@ -20,6 +20,8 @@ class ScopedViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cre
     filter_fields = []
     def get_queryset(self):
         qs = visible(self.queryset.all(), self.request.user)
+        if qs.model == Company and self.action == 'list':
+            qs = qs.filter(canonical_company__isnull=True)
         for name in self.filter_fields:
             value = self.request.query_params.get(name)
             if value:
@@ -34,6 +36,8 @@ class ScopedViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cre
         company = Company.objects.select_for_update().get(pk=company.pk)
         if not self.request.user.is_administrator and company.owner_id != self.request.user.pk:
             raise PermissionDenied()
+        if company.canonical_company_id:
+            raise ValidationError('Retained identity history is read-only. Use the canonical company.')
         return company
     @transaction.atomic
     def perform_create(self, serializer):

@@ -14,11 +14,19 @@ class Record(models.Model):
         abstract = True
 
 class Company(Record):
+    # A retained duplicate is history, not another operational company. Its child
+    # records and original identifiers remain intact; reconciliation never deletes.
+    canonical_company = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT, related_name='identity_aliases')
+    is_previous_client = models.BooleanField(default=False)
+    greenhouse_board = models.CharField(max_length=100, blank=True)
+    lever_board = models.CharField(max_length=100, blank=True)
     name = models.CharField(max_length=200)
     domain = models.CharField(max_length=253, unique=True, null=True, blank=True)
     country = models.CharField(max_length=100, blank=True)
     sector = models.CharField(max_length=100, blank=True)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='companies')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~models.Q(id=models.F('canonical_company')), name='company_not_own_alias')]
     def save(self, *args, **kwargs):
         self.domain = normalize_domain(self.domain)
         super().save(*args, **kwargs)
@@ -26,11 +34,14 @@ class Company(Record):
         return self.name
 
 class Contact(Record):
+    source = models.CharField(max_length=200, blank=True)
+    source_url = models.URLField(max_length=1000, blank=True)
+    decision_maker_confirmed = models.BooleanField(default=False)
     email_verified_at = models.DateTimeField(null=True, blank=True)
     email_verification_provider = models.CharField(max_length=50, blank=True)
     email_verification_status = models.CharField(max_length=20, default='unverified', choices=[
         ('unverified', 'Unverified'), ('mock_verified', 'Mock verified'),
-        ('verified', 'Verified'), ('invalid', 'Invalid'), ('unknown', 'Unknown')])
+        ('verified', 'Verified'), ('accept_all', 'Accept all'), ('invalid', 'Invalid'), ('unknown', 'Unknown')])
     company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name='contacts')
     name = models.CharField(max_length=200)
     title = models.CharField(max_length=200, blank=True)
@@ -39,9 +50,14 @@ class Contact(Record):
         constraints = [models.UniqueConstraint(Lower('email'), 'company', name='unique_company_email')]
     def save(self, *args, **kwargs):
         self.email = self.email.strip().lower()
+        previous=type(self).objects.filter(pk=self.pk).values_list('email',flat=True).first() if self.pk else None
+        if previous is not None and previous.lower()!=self.email:
+            self.email_verification_status='unverified';self.email_verification_provider='';self.email_verified_at=None
+            if kwargs.get('update_fields'):kwargs['update_fields']=list(set(kwargs['update_fields'])|{'email_verification_status','email_verification_provider','email_verified_at'})
         super().save(*args, **kwargs)
 
 class Evidence(Record):
+    published_at = models.DateTimeField(null=True, blank=True)
     class Verification(models.TextChoices):
         UNVERIFIED = 'unverified', 'Unverified'
         VERIFIED = 'verified', 'Verified'
@@ -73,10 +89,15 @@ class BusinessSignal(Record):
     evidence = models.ForeignKey(Evidence, on_delete=models.PROTECT, related_name='signals')
     kind = models.CharField(max_length=20, choices=Kind.choices)
     summary = models.CharField(max_length=1000)
+    provider = models.CharField(max_length=40, blank=True)
+    provider_id = models.CharField(max_length=200, blank=True)
     source_key = models.CharField(max_length=64, editable=False, default='')
     decision_maker = models.ForeignKey(Contact, null=True, blank=True, on_delete=models.PROTECT, related_name='signals')
     detected_at = models.DateTimeField(default=timezone.now)
     candidate_consent_reference = models.CharField(max_length=200, blank=True)
+    first_seen_at = models.DateTimeField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
     candidate_consent_expires_at = models.DateTimeField(null=True, blank=True)
     candidate_consent_revoked = models.BooleanField(default=False)
     class Meta:
@@ -155,6 +176,11 @@ class Campaign(Record):
     frequency = models.CharField(max_length=10, choices=[('once','Once'),('daily','Daily'),('weekly','Weekly'),('monthly','Monthly')], default='once')
     status = models.CharField(max_length=10, choices=[('draft','Draft'),('active','Active'),('paused','Paused')], default='draft')
     follow_up_days = models.JSONField(default=list, blank=True)
+    next_run_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_run_at = models.DateTimeField(null=True, blank=True)
+    schedule_anchor_at = models.DateTimeField(null=True, blank=True)
+    email_template = models.ForeignKey('EmailTemplate', null=True, blank=True, on_delete=models.PROTECT)
+    run_history = models.JSONField(default=list, blank=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=~models.Q(kind='talent', status='active'), name='talent_campaign_never_active'),
                        models.CheckConstraint(condition=models.Q(status__in=['draft','active','paused']), name='campaign_valid_status')]
@@ -175,6 +201,7 @@ class CampaignRecipient(Record):
                        models.UniqueConstraint(fields=['campaign','contact'], name='unique_campaign_contact')]
 
 class EmailTemplate(Record):
+    is_archived = models.BooleanField(default=False)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='email_templates')
     name = models.CharField(max_length=200)
     kind = models.CharField(max_length=12, choices=[('outreach','Outreach'),('newsletter','Newsletter')], default='outreach')
@@ -185,21 +212,40 @@ class EmailTemplate(Record):
 
 class EmailDraft(Record):
     recipient = models.ForeignKey(CampaignRecipient, on_delete=models.PROTECT, related_name='email_drafts')
+    in_reply_to = models.ForeignKey('InboxReply', null=True, blank=True, on_delete=models.PROTECT, related_name='response_drafts')
     step = models.PositiveSmallIntegerField(default=0)
     template = models.ForeignKey(EmailTemplate, on_delete=models.PROTECT, null=True, blank=True)
     subject = models.CharField(max_length=250)
     body_html = models.TextField(max_length=50000)
     cta_label = models.CharField(max_length=100, blank=True)
     cta_url = models.URLField(max_length=1000, blank=True)
-    status = models.CharField(max_length=12, choices=[('pending','Pending approval'),('approved','Approved'),('rejected','Rejected'),('cancelled','Cancelled')], default='pending')
+    status = models.CharField(max_length=12, choices=[('draft','Draft'),('pending','Pending approval'),('approved','Approved'),('rejected','Rejected'),('cancelled','Cancelled')], default='draft')
     revision = models.PositiveIntegerField(default=1)
     context_snapshot = models.JSONField(default=dict)
     generation_inputs = models.JSONField(default=dict)
     provider = models.CharField(max_length=20, default='mock')
     usage = models.JSONField(default=dict, blank=True)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['recipient','step'],name='unique_recipient_draft_step'), models.CheckConstraint(condition=models.Q(status__in=['pending','approved','rejected','cancelled']), name='draft_valid_status'),
+        constraints = [models.UniqueConstraint(fields=['recipient','step'],condition=models.Q(in_reply_to__isnull=True),name='unique_recipient_draft_step'), models.UniqueConstraint(fields=['in_reply_to'],condition=models.Q(in_reply_to__isnull=False),name='unique_reply_response_draft'), models.CheckConstraint(condition=models.Q(status__in=['draft','pending','approved','rejected','cancelled']), name='draft_valid_status'),
                        models.CheckConstraint(condition=models.Q(revision__gte=1), name='draft_positive_revision')]
+
+class AIUsage(Record):
+    """One durable reservation per attempted paid draft; never stores prompts or keys."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recipient = models.ForeignKey(CampaignRecipient, on_delete=models.PROTECT)
+    reply = models.OneToOneField('InboxReply',null=True,blank=True,on_delete=models.PROTECT,related_name='ai_usage')
+    model = models.CharField(max_length=100)
+    state = models.CharField(max_length=12, default='reserved', choices=[('reserved','Reserved'),('succeeded','Succeeded'),('uncertain','Uncertain'),('cancelled','Not attempted')])
+    reserved_cost = models.DecimalField(max_digits=12, decimal_places=8)
+    estimated_cost = models.DecimalField(max_digits=12, decimal_places=8, null=True)
+    input_tokens = models.PositiveIntegerField(null=True)
+    output_tokens = models.PositiveIntegerField(null=True)
+    thinking_tokens = models.PositiveIntegerField(null=True)
+    http_status = models.PositiveSmallIntegerField(null=True)
+    note = models.CharField(max_length=250, blank=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['recipient'], condition=models.Q(state='reserved'), name='one_active_ai_request_per_recipient'),
+                       models.CheckConstraint(condition=models.Q(reserved_cost__gte=0), name='ai_reservation_nonnegative')]
 
 class EmailApproval(Record):
     draft = models.ForeignKey(EmailDraft, on_delete=models.PROTECT, related_name='approvals')
@@ -226,6 +272,7 @@ class EmailAccount(Record):
                        models.CheckConstraint(condition=models.Q(daily_limit__gte=1,daily_limit__lte=1000),name='email_account_limit_bounds')]
 
 class DeliverySettings(models.Model):
+    discovery_state = models.JSONField(default=dict, blank=True)
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     paused = models.BooleanField(default=True)
     daily_limit = models.PositiveIntegerField(default=100)
@@ -278,17 +325,22 @@ class InboxReply(Record):
         OOO='out_of_office','Out of office'
         UNSUBSCRIBE='unsubscribe','Unsubscribe'
         UNCLEAR='unclear','Unclear response'
+        INFORMATION='information_requested','Information requested'
+        WRONG='wrong_contact','Wrong contact'
+        REVIEW='needs_review','Needs review'
     message = models.ForeignKey(OutboundMessage,on_delete=models.PROTECT,related_name='replies')
     account = models.ForeignKey(EmailAccount,on_delete=models.PROTECT)
     provider_message_id = models.CharField(max_length=200)
     provider_thread_id = models.CharField(max_length=200)
+    rfc_message_id = models.CharField(max_length=250, blank=True)
     sender = models.EmailField()
     body = models.TextField(max_length=10000)
     received_at = models.DateTimeField(default=timezone.now)
     event_kind = models.CharField(max_length=20,choices=[('reply','Reply'),('permanent_bounce','Permanent bounce'),('temporary_bounce','Temporary bounce')],default='reply')
-    category = models.CharField(max_length=30,choices=Category.choices,default=Category.UNCLEAR)
+    category = models.CharField(max_length=30,choices=Category.choices,default=Category.REVIEW)
     classification_source = models.CharField(max_length=10,default='mock')
     classification_reason = models.CharField(max_length=300,blank=True)
+    classification_details = models.JSONField(default=dict,blank=True)
     classification_history = models.JSONField(default=list,blank=True)
     simulated = models.BooleanField(default=True)
     class Meta:
@@ -299,3 +351,24 @@ class Notification(Record):
     reply = models.OneToOneField(InboxReply,on_delete=models.PROTECT)
     title = models.CharField(max_length=250)
     is_read = models.BooleanField(default=False)
+
+class ProviderUsage(Record):
+    """Credit reservation survives provider timeouts; no credentials or payloads stored."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    company = models.ForeignKey(Company, null=True, on_delete=models.PROTECT)
+    provider = models.CharField(max_length=30)
+    operation = models.CharField(max_length=40)
+    reserved_credits = models.DecimalField(max_digits=10, decimal_places=2)
+    actual_credits = models.DecimalField(max_digits=10, decimal_places=2, null=True)
+    state = models.CharField(max_length=15, default='reserved')
+    http_status = models.PositiveSmallIntegerField(null=True)
+    detail = models.CharField(max_length=200, blank=True)
+
+class ConversationRead(Record):
+    """Workspace read state belongs to each user, independently of Gmail labels."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recipient = models.ForeignKey(CampaignRecipient, on_delete=models.PROTECT, related_name='read_states')
+    read_at = models.DateTimeField(null=True, blank=True)
+    marked_unread = models.BooleanField(default=False)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['actor','recipient'], name='unique_conversation_reader')]

@@ -15,6 +15,10 @@ class ScopedSerializer(serializers.ModelSerializer):
                 if isinstance(field, serializers.PrimaryKeyRelatedField) and field.queryset is not None and field.queryset.model in [Company, Contact, Evidence]:
                     field.queryset = visible(field.queryset, request.user)
     def validate(self, attrs):
+        company = self.instance if isinstance(self.instance, Company) else getattr(self.instance, 'company', None)
+        if company is None:company=attrs.get('company')
+        if company is not None and company.canonical_company_id:
+            raise serializers.ValidationError('Retained identity history is read-only. Use the canonical company.')
         if self.instance:
             for name in ['company', 'owner']:
                 if name in attrs and attrs[name].pk != getattr(self.instance, name+'_id'):
@@ -41,8 +45,8 @@ class CompanySerializer(ScopedSerializer):
 class ContactSerializer(ScopedSerializer):
     class Meta:
         model = Contact
-        fields = ['id', 'company', 'name', 'title', 'email', 'email_verification_status', 'email_verified_at', 'email_verification_provider', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'email_verified_at', 'email_verification_provider', 'created_at', 'updated_at']
+        fields = ['id', 'company', 'name', 'title', 'email', 'email_verification_status', 'email_verified_at', 'email_verification_provider', 'source', 'source_url', 'decision_maker_confirmed', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'email_verified_at', 'email_verification_provider', 'source', 'source_url', 'decision_maker_confirmed', 'created_at', 'updated_at']
         validators = []
     def validate(self, attrs):
         attrs = super().validate(attrs)
@@ -53,20 +57,21 @@ class ContactSerializer(ScopedSerializer):
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
             raise serializers.ValidationError({'email': 'Contact already exists for this company.'})
-        if attrs.get('email_verification_status') in ['verified', 'mock_verified'] and not self.context['request'].user.is_administrator:
-            raise serializers.ValidationError({'email_verification_status': 'Administrator verification is required.'})
+        if attrs.get('email_verification_status') in ['verified', 'mock_verified'] and (attrs.get('email_verification_status')=='verified' or not self.context['request'].user.is_administrator):
+            raise serializers.ValidationError({'email_verification_status': 'Use provider verification; manual verified labels are not accepted.'})
         if self.instance and email != self.instance.email:
             attrs['email_verification_status'] = 'unverified'
             attrs['email_verified_at'] = None
             attrs['email_verification_provider'] = ''
+            attrs['decision_maker_confirmed'] = False
         attrs['email'] = email
         return attrs
 
 class EvidenceSerializer(ScopedSerializer):
     class Meta:
         model = Evidence
-        fields = ['id', 'company', 'source', 'source_url', 'excerpt', 'detected_at', 'verification_status', 'verified_at', 'verified_by', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'verified_at', 'verified_by', 'created_at', 'updated_at']
+        fields = ['id', 'company', 'source', 'source_url', 'excerpt', 'detected_at', 'published_at', 'verification_status', 'verified_at', 'verified_by', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'published_at', 'verified_at', 'verified_by', 'created_at', 'updated_at']
     def validate(self, attrs):
         attrs = super().validate(attrs)
         if attrs.get('detected_at', timezone.now()) > timezone.now():
@@ -92,8 +97,8 @@ class SignalSerializer(ScopedSerializer):
     verification_status = serializers.CharField(source='evidence.verification_status', read_only=True)
     class Meta:
         model = BusinessSignal
-        fields = ['id', 'company', 'evidence', 'kind', 'summary', 'decision_maker', 'detected_at', 'verification_status', 'candidate_consent_reference', 'candidate_consent_expires_at', 'candidate_consent_revoked', 'created_at', 'updated_at']
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        fields = ['id', 'company', 'evidence', 'kind', 'summary', 'decision_maker', 'detected_at', 'verification_status', 'candidate_consent_reference', 'candidate_consent_expires_at', 'candidate_consent_revoked', 'created_at', 'updated_at','is_active','first_seen_at','last_seen_at']
+        read_only_fields = ['id', 'created_at', 'updated_at','is_active','first_seen_at','last_seen_at']
     def validate(self, attrs):
         attrs = super().validate(attrs)
         company = attrs.get('company', getattr(self.instance, 'company', None))

@@ -1,0 +1,18 @@
+[
+  {
+    "name": "ENTER · Funding — Founder introduction",
+    "kind": "outreach",
+    "subject": "Congratulations on your fundraise — a quick introduction",
+    "body_html": "<p>Hey {{first_name}},</p>\n<p>I read about your recent fundraise. Congratulations to you and the entire team!</p>\n<p>I run ENTER, where we work closely with startups to help them build their engineering, AI and product teams.</p>\n<p>I'd love to know more about what you're building and explore if we can help with any of your upcoming hiring needs.</p>\n<p>Warmly,</p>\n<p><strong>Dikshita Verma</strong><br>Founder, ENTER</p>",
+    "cta_label": "Explore ENTER ↗",
+    "cta_url": "https://enter.careers/"
+  },
+  {
+    "name": "ENTER · Funding — Hiring support newsletter",
+    "kind": "newsletter",
+    "subject": "Supporting {{company_name}}’s next stage of hiring",
+    "body_html": "<p>BUILDING WHAT'S NEXT.</p>\n<h1>Here's to your next chapter.</h1>\n<p>Hey {{first_name}},</p>\n<p>Just read about your recent fundraise. Congratulations to you and the entire team!</p>\n<p>As you grow, we'd love to help you find the right people to build what's next.</p>\n<p><strong>55+</strong> Startup partners · <strong>125+</strong> Successful hires · <strong>100K+</strong> Talent network</p>\n<hr>\n<p>Would love to hear what you're building and see how we can help.</p>\n<p>Warmly,</p>\n<p><strong>Dikshita Verma</strong><br>Founder, ENTER</p>\n<hr>\n<p><strong>Good people. Meaningful work.</strong></p>",
+    "cta_label": "Share Your Hiring Requirements ↗",
+    "cta_url": "https://enter.careers/#what-building-section"
+  }
+]

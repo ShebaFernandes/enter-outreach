@@ -1,9 +1,10 @@
 import csv
 import io
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Exists, OuterRef
 from django.http import HttpResponse
 from django.utils import timezone
+from django.conf import settings
 from rest_framework import viewsets, mixins, serializers
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
@@ -22,7 +23,7 @@ class DiscoveryOutput(serializers.ModelSerializer):
     outreach_disabled = serializers.SerializerMethodField()
     class Meta:
         model = BusinessSignal
-        fields = ['id','company','kind','summary','evidence','detected_at','decision_maker','outreach_disabled']
+        fields = ['id','company','kind','summary','evidence','detected_at','decision_maker','outreach_disabled','is_active','first_seen_at','last_seen_at','provider','provider_id']
     def get_outreach_disabled(self,obj):
         return obj.kind=='talent'
 
@@ -70,10 +71,14 @@ class DiscoveryViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
         return response
 
 class ScheduleSerializer(serializers.ModelSerializer):
+    source_mode=serializers.SerializerMethodField()
+    source_label=serializers.SerializerMethodField()
+    def get_source_mode(self,obj):return settings.DISCOVERY_PROVIDER
+    def get_source_label(self,obj):return 'GDELT + Greenhouse · Live' if settings.DISCOVERY_PROVIDER=='live' else 'Mock source only'
     class Meta:
         model=DiscoverySchedule
-        fields=['enabled','frequency','next_run_at','last_run_at','last_result']
-        read_only_fields=['next_run_at','last_run_at','last_result']
+        fields=['enabled','frequency','next_run_at','last_run_at','last_result','source_mode','source_label']
+        read_only_fields=['next_run_at','last_run_at','last_result','source_mode','source_label']
 
 @api_view(['GET','PATCH'])
 def discovery_schedule(request):
@@ -103,6 +108,12 @@ class CampaignViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,mixins.Cre
             qs=qs.annotate(recipient_count=Count('recipients',filter=Q(recipients__contact__company__owner=self.request.user)))
         else:
             qs=qs.annotate(recipient_count=Count('recipients'))
+        if self.action=='list' and self.request.query_params.get('data')=='real':
+            recipients=CampaignRecipient.objects.filter(campaign_id=OuterRef('pk'))
+            if not self.request.user.is_administrator:
+                recipients=recipients.filter(contact__company__owner=self.request.user)
+            real=recipients.exclude(contact__company__domain__iendswith='.example')
+            qs=qs.annotate(has_recipients=Exists(recipients),has_real_recipients=Exists(real)).filter(Q(has_recipients=False)|Q(has_real_recipients=True))
         for name in ['kind','status']:
             if self.request.query_params.get(name):qs=qs.filter(**{name:self.request.query_params[name]})
         return qs
@@ -116,8 +127,15 @@ class CampaignViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,mixins.Cre
     @transaction.atomic
     def perform_update(self,serializer):
         obj=Campaign.objects.select_for_update().get(pk=serializer.instance.pk)
+        previous_frequency=obj.frequency
         serializer.instance=obj
         obj=serializer.save()
+        if obj.status=='active' and obj.frequency!=previous_frequency:
+            from .campaigns import campaign_next_due
+            now=timezone.now()
+            obj.schedule_anchor_at=now
+            obj.next_run_at=campaign_next_due(obj,now) if obj.last_run_at else now
+            obj.save(update_fields=['schedule_anchor_at','next_run_at','updated_at'])
         audit(self.request.user,'campaign_update',obj,{'fields':sorted(serializer.validated_data)})
     @action(detail=True,methods=['post'])
     def pause(self,request,pk=None):

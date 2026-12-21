@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from rest_framework.exceptions import ValidationError
 from crm.models import (Company,Contact,Lead,Campaign,CampaignRecipient,EmailAccount,EmailDraft,EmailApproval,
                         DeliverySettings,OutboundMessage,InboxReply,Suppression,Notification)
-from crm.email_services import generate_draft,decide,edit_draft
+from crm.email_services import generate_draft,decide,edit_draft,submit_draft
 from crm.delivery import (queue_draft,process_message,reconcile_message,suppress,ingest_reply,scheduler_tick,
                          global_settings,unsubscribe_token,correct_classification,mime_bytes)
 from crm.mail_providers import encrypt_tokens,decrypt_tokens,MockEmailVerifier,RealEmailVerifier
@@ -33,12 +33,35 @@ class DeliveryTests(TestCase):
         config=global_settings();config.paused=False;config.save()
     def approved(self,recipient=None):
         draft,_=generate_draft(self.bd,(recipient or self.recipient).pk)
+        if draft.status=='draft':submit_draft(self.bd,draft.pk,draft.revision)
         return decide(self.bd,draft.pk,draft.revision,'approved')
     def queued(self,outcome='success'):
         draft=self.approved();message,_=queue_draft(self.bd,draft.pk,self.account.pk,draft.revision,outcome)
         return message
     def sent(self):
         message=self.queued();process_message(message.pk);message.refresh_from_db();self.assertEqual(message.state,'sent',message.last_error);return message
+    def test_mail_merge_uses_only_authorised_stored_email_history(self):
+        message=self.sent()
+        from crm.email_services import build_context
+        context=build_context(self.recipient,self.bd,{})
+        self.assertEqual(context['previous_interaction_source'],'Stored email history')
+        self.assertIn(message.approved_content['subject'],context['variables']['previous_interaction'])
+        self.assertEqual(build_context(self.recipient,self.other,{})['variables']['previous_interaction'],'')
+        explicit=build_context(self.recipient,self.bd,{'previous_interaction':'Discussed hiring priorities'})
+        self.assertEqual(explicit['variables']['previous_interaction'],'Discussed hiring priorities')
+        self.assertEqual(explicit['previous_interaction_source'],'User-provided context')
+    def test_real_company_context_excludes_simulated_history(self):
+        self.sent()
+        from crm.email_services import build_context
+        self.company.domain='real-company.test';self.company.save()
+        self.assertEqual(build_context(self.recipient,self.bd,{})['variables']['previous_interaction'],'')
+    @override_settings(EMAIL_SEND_ENABLED=True,REAL_EMAIL_SENDING_APPROVED=True,GMAIL_LIVE_CONNECTION_APPROVED=True,OUTREACH_SENDER_EMAIL='sheba@enterrecruitment.com')
+    def test_unapproved_mailbox_cannot_queue_real_delivery(self):
+        draft=self.approved()
+        self.account.provider='gmail';self.account.email='personal@gmail.com';self.account.save()
+        with self.assertRaisesMessage(ValidationError,'Sender mailbox is not the configured approved ENTER account'):
+            queue_draft(self.bd,draft.pk,self.account.pk,draft.revision)
+        self.assertFalse(OutboundMessage.objects.exists())
     def test_encrypted_tokens_not_exposed_in_api(self):
         self.assertNotIn('fictional-token',self.account.encrypted_tokens)
         self.assertEqual(decrypt_tokens(self.account.encrypted_tokens)['refresh_token'],'fictional-token')
@@ -57,6 +80,7 @@ class DeliveryTests(TestCase):
     def test_queue_requires_approval_and_verification(self):
         draft,_=generate_draft(self.bd,self.recipient.pk)
         with self.assertRaises(ValidationError):queue_draft(self.bd,draft.pk,self.account.pk,1)
+        submit_draft(self.bd,draft.pk,1)
         decide(self.bd,draft.pk,1,'approved')
         Contact.objects.filter(pk=self.contact.pk).update(email_verification_status='unverified')
         with self.assertRaises(ValidationError):queue_draft(self.bd,draft.pk,self.account.pk,1)
@@ -90,6 +114,7 @@ class DeliveryTests(TestCase):
     def test_edit_queued_content_invalidates_queue_approval(self):
         message=self.queued();draft=edit_draft(self.bd,message.draft_id,1,{'subject':'Changed before send'})
         message.refresh_from_db();self.assertEqual(message.state,'awaiting_approval');self.assertIsNone(process_message(message.pk))
+        submit_draft(self.bd,draft.pk,draft.revision)
         decide(self.bd,draft.pk,draft.revision,'approved')
         message,created=queue_draft(self.bd,draft.pk,self.account.pk,2)
         self.assertTrue(created);self.assertEqual(message.approved_revision,2)
@@ -249,6 +274,24 @@ class DeliveryTests(TestCase):
         from cryptography.fernet import Fernet
         with override_settings(OUTREACH_TOKEN_ENCRYPTION_KEY=Fernet.generate_key().decode()):
             with self.assertRaises(ValidationError):decrypt_tokens(self.account.encrypted_tokens)
+    def test_provider_thread_reply_is_saved_once_and_mismatch_rejected(self):
+        from crm.delivery import sync_account
+        message=self.sent()
+        event={'message_id':str(message.pk),'provider_message_id':'real-shaped-reply','provider_thread_id':message.provider_thread_id,'sender':message.draft.recipient.email,'body':'Interested'}
+        with patch('crm.delivery.gmail_provider') as provider:
+            provider.return_value.replies.return_value=[event]
+            self.assertEqual(sync_account(self.account),1)
+            self.assertEqual(sync_account(self.account),0)
+        with self.assertRaises(ValidationError):ingest_reply(**{**event,'provider_thread_id':'wrong'})
+
+    def test_real_inbox_excludes_mock_and_unsent_records(self):
+        message=self.sent()
+        self.assertEqual(self.client.get('/api/v1/conversations/?real=true').data['count'],0)
+        OutboundMessage.objects.filter(pk=message.pk).update(simulated=False)
+        self.assertEqual(self.client.get('/api/v1/conversations/?real=true').data['count'],1)
+        OutboundMessage.objects.filter(pk=message.pk).update(state='queued')
+        self.assertEqual(self.client.get('/api/v1/conversations/?real=true').data['count'],0)
+
     def test_reply_sync_mock_and_notification_acknowledgement(self):
         message=self.sent();ingest_reply(message.pk,'mock-notification','Interested')
         r=self.client.post(f'/api/v1/email-accounts/{self.account.pk}/sync/',{},format='json')
@@ -399,7 +442,7 @@ class DeliveryConcurrencyTests(TransactionTestCase):
         campaign=Campaign.objects.create(owner=bd,name='Parallel',kind='newsletter',status='active')
         recipient=CampaignRecipient.objects.create(campaign=campaign,contact=contact,email=contact.email)
         account=EmailAccount.objects.create(owner=bd,email='parallel@enter.example',display_name='Parallel')
-        draft,_=generate_draft(bd,recipient.pk);decide(bd,draft.pk,1,'approved')
+        draft,_=generate_draft(bd,recipient.pk);submit_draft(bd,draft.pk,1);decide(bd,draft.pk,1,'approved')
         message,_=queue_draft(bd,draft.pk,account.pk,1)
         config=global_settings();config.paused=False;config.save()
         def worker():

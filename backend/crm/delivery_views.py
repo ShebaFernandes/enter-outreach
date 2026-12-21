@@ -110,9 +110,10 @@ def delivery_settings(request):
             config.save()
             # DeliverySettings is not a Record; audit() supports its model/id normally.
             audit(request.user,'delivery_settings',config,values)
-        return Response({'paused':config.paused,'daily_limit':config.daily_limit,'cooldown_days':config.cooldown_days,
+        from .settings_status import integration_status
+        return Response({'integrations':integration_status(request.user),'free_discovery_extended':bool(getattr(settings,'FREE_BROAD_DISCOVERY_ENABLED',False)),'developer_tools_enabled':bool(settings.DEBUG and getattr(settings,'AI_SIMULATION_ALLOWED',True)),'offline_review':bool(settings.DEBUG and getattr(settings,'LOCAL_REVIEW_OFFLINE',False)),'paused':config.paused,'daily_limit':config.daily_limit,'cooldown_days':config.cooldown_days,
             'day_time_zone':settings.OUTREACH_DAY_TIME_ZONE,'real_sending_enabled':bool(settings.REAL_EMAIL_SENDING_APPROVED and settings.EMAIL_SEND_ENABLED),'live_connection_enabled':settings.GMAIL_LIVE_CONNECTION_APPROVED,
-            'ai_provider':settings.AI_PROVIDER,'reply_ai_provider':settings.REPLY_AI_PROVIDER,'is_administrator':request.user.is_administrator})
+            'intended_sender':settings.OUTREACH_SENDER_EMAIL,'ai_provider':settings.AI_PROVIDER,'reply_ai_provider':settings.REPLY_AI_PROVIDER,'is_administrator':request.user.is_administrator})
 
 class QueueItem(serializers.Serializer):
     id=serializers.UUIDField()
@@ -177,7 +178,7 @@ class MessageViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.Ge
 class ReplySerializer(serializers.ModelSerializer):
     class Meta:
         model=InboxReply
-        fields=['id','message','sender','body','received_at','event_kind','category','classification_source','classification_reason','classification_history','simulated','provider_message_id','provider_thread_id']
+        fields=['id','message','sender','body','received_at','event_kind','category','classification_source','classification_reason','classification_history','classification_details','simulated','provider_message_id','provider_thread_id']
 class ReplyInput(serializers.Serializer):
     message_id=serializers.UUIDField()
     body=serializers.CharField(max_length=10000)
@@ -201,11 +202,39 @@ class ReplyViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewsets.Gene
         reply,created=ingest_reply(**values)
         return Response({**self.get_serializer(reply).data,'created':created})
     @action(detail=True,methods=['post'])
+    def classify(self,request,pk=None):
+        reply=self.get_object()
+        if request.data.get('confirm_ai_usage') is not True:raise ValidationError('Confirm one paid AI request before classification.')
+        from .reply_ai import classify_reply
+        return Response(self.get_serializer(classify_reply(request.user,reply.pk,confirmed=True)).data)
+
+    @action(detail=True,methods=['post'])
     def correct(self,request,pk=None):
         self.get_object();data=CorrectionInput(data=request.data);data.is_valid(raise_exception=True)
         return Response(self.get_serializer(correct_classification(request.user,pk,**data.validated_data)).data)
 
 class ConversationSerializer(serializers.ModelSerializer):
+    unread=serializers.BooleanField(read_only=True)
+
+    latest_subject=serializers.SerializerMethodField()
+    latest_preview=serializers.SerializerMethodField()
+    latest_at=serializers.SerializerMethodField()
+    def latest_message(self,obj):
+        return message_scope(self.context['request'].user).filter(draft__recipient=obj,state='sent').order_by('-sent_at').first()
+    def get_latest_subject(self,obj):
+        message=self.latest_message(obj)
+        return message.approved_content.get('subject','') if message else ''
+    def get_latest_preview(self,obj):
+        message=self.latest_message(obj)
+        if not message:return ''
+        reply=InboxReply.objects.filter(message__draft__recipient=obj).order_by('-received_at').first()
+        return (reply.body.split('\nOn ')[0].split('\n>')[0] if reply and reply.received_at>=message.sent_at else plain_message(message))[:120]
+    def get_latest_at(self,obj):
+        message=self.latest_message(obj)
+        if not message:return None
+        reply=InboxReply.objects.filter(message__draft__recipient=obj).order_by('-received_at').first()
+        return max(reply.received_at,message.sent_at) if reply else message.sent_at
+
     company_name=serializers.CharField(source='contact.company.name',read_only=True)
     company_domain=serializers.CharField(source='contact.company.domain',read_only=True)
     contact_name=serializers.CharField(source='contact.name',read_only=True)
@@ -214,7 +243,7 @@ class ConversationSerializer(serializers.ModelSerializer):
     campaign_name=serializers.CharField(source='campaign.name',read_only=True)
     class Meta:
         model=CampaignRecipient
-        fields=['id','contact','company_name','company_domain','contact_name','designation','email','verification_status','campaign_name','reply_status','meeting_status','meeting_at','conversion_status','converted_at','conversation_note']
+        fields=['unread','latest_subject','latest_preview','latest_at','id','contact','company_name','company_domain','contact_name','designation','email','verification_status','campaign_name','reply_status','meeting_status','meeting_at','conversion_status','converted_at','conversation_note']
 class ConversationInput(serializers.Serializer):
     meeting_status=serializers.ChoiceField(choices=['none','requested','scheduled','completed','cancelled'],required=False)
     meeting_at=serializers.DateTimeField(required=False,allow_null=True)
@@ -226,16 +255,62 @@ class ConversationViewSet(mixins.ListModelMixin,mixins.RetrieveModelMixin,viewse
     search_fields=['contact__company__name','contact__name','email']
     ordering=['-updated_at','id']
     def get_queryset(self):
+        from django.db.models import OuterRef,Subquery,Exists,Q,Value,DateTimeField,BooleanField
+        from django.db.models.functions import Coalesce
+        from datetime import datetime,timezone as dt_timezone
+        from .models import ConversationRead
         qs=CampaignRecipient.objects.select_related('contact__company','campaign').filter(email_drafts__delivery__isnull=False).distinct()
         if not self.request.user.is_administrator:qs=qs.filter(campaign__owner=self.request.user,contact__company__owner=self.request.user)
+        if self.request.query_params.get('real')=='true':
+            qs=qs.filter(email_drafts__delivery__simulated=False,email_drafts__delivery__state='sent').distinct()
+        if self.request.query_params.get('india_only')=='true':
+            from .workspace_views import workspace_companies
+            from .models import Company
+            qs=qs.filter(contact__company__in=workspace_companies(Company.objects.all(),verified_only=True).values('pk'))
+        read=ConversationRead.objects.filter(actor=self.request.user,recipient_id=OuterRef('pk'))
+        qs=qs.annotate(read_at=Coalesce(Subquery(read.values('read_at')[:1]),Value(datetime(1970,1,1,tzinfo=dt_timezone.utc)),output_field=DateTimeField()),manual_unread=Coalesce(Subquery(read.values('marked_unread')[:1]),Value(False),output_field=BooleanField()))
+        incoming=InboxReply.objects.filter(message__draft__recipient_id=OuterRef('pk'),received_at__gt=OuterRef('read_at'))
+        if self.request.query_params.get('real')=='true':incoming=incoming.filter(simulated=False)
+        qs=qs.annotate(unread=Exists(incoming)|Q(manual_unread=True))
+        if self.request.query_params.get('unread')=='true':qs=qs.filter(unread=True)
+        if self.request.query_params.get('classification'):qs=qs.filter(reply_status=self.request.query_params['classification'])
         if self.request.query_params.get('interested')=='true':qs=qs.filter(reply_status__in=['interested','meeting_requested','hiring_requirement_shared'])
         return qs
     def retrieve(self,request,*args,**kwargs):
         recipient=self.get_object()
         messages=message_scope(request.user).filter(draft__recipient=recipient).order_by('created_at')
+        if request.query_params.get('real')=='true':messages=messages.filter(simulated=False)
         replies=InboxReply.objects.filter(message_id__in=messages.values('pk')).order_by('received_at')
+        if request.query_params.get('real')=='true':replies=replies.filter(simulated=False)
         return Response({**self.get_serializer(recipient).data,'messages':[{**MessageSerializer(m).data,'body_html':m.rendered_html if m.approved_content else '', 'body_text':plain_message(m)} for m in messages],
-            'replies':ReplySerializer(replies,many=True).data,'suppressed':Suppression.objects.filter(email__iexact=recipient.email).exists()})
+            'answered_reply_ids':list(recipient.email_drafts.filter(in_reply_to__isnull=False,delivery__state='sent').values_list('in_reply_to_id',flat=True)),'reply_drafts':list(recipient.email_drafts.filter(in_reply_to__isnull=False).exclude(delivery__state='sent').values('id','in_reply_to_id','subject','body_html','status','revision')),'replies':ReplySerializer(replies,many=True).data,'suppressed':Suppression.objects.filter(email__iexact=recipient.email).exists()})
+    @action(detail=False,methods=['get'],url_path='unread-count')
+    def unread_count(self,request):
+        return Response({'count':self.get_queryset().filter(unread=True).count()})
+    @action(detail=True,methods=['post'])
+    def read(self,request,pk=None):
+        return self.set_read_state(request,False)
+    @action(detail=True,methods=['post'])
+    def unread(self,request,pk=None):
+        return self.set_read_state(request,True)
+    def set_read_state(self,request,marked_unread):
+        from .models import ConversationRead
+        recipient=self.get_object()
+        # Per-user state never edits imported Gmail labels or deletes BD notifications.
+        ConversationRead.objects.update_or_create(actor=request.user,recipient=recipient,defaults={'read_at':None if marked_unread else timezone.now(),'marked_unread':marked_unread})
+        return Response(self.get_serializer(self.get_queryset().get(pk=recipient.pk)).data)
+    @action(detail=True,methods=['post'],url_path='reply-draft')
+    def reply_draft(self,request,pk=None):
+        recipient=self.get_object()
+        body=serializers.CharField(max_length=50000,trim_whitespace=False).run_validation(request.data.get('body_html'))
+        reply_id=serializers.UUIDField().run_validation(request.data.get('reply_id'))
+        if not InboxReply.objects.filter(pk=reply_id,message__draft__recipient=recipient,event_kind='reply').exists():raise ValidationError('Reply belongs to a different conversation.')
+        expected=request.data.get('expected_revision')
+        if expected is not None:expected=serializers.IntegerField(min_value=1).run_validation(expected)
+        from .email_services import response_draft
+        from .email_views import DraftDetailSerializer
+        draft=response_draft(request.user,reply_id,body,expected)
+        return Response(DraftDetailSerializer(draft,context={'request':request}).data)
     @action(detail=True,methods=['post'],url_path='status')
     @transaction.atomic
     def set_status(self,request,pk=None):
@@ -286,6 +361,7 @@ class NotificationViewSet(mixins.ListModelMixin,viewsets.GenericViewSet):
     ordering=['-created_at','id']
     def get_queryset(self):
         qs=Notification.objects.filter(owner=self.request.user,reply__message_id__in=message_scope(self.request.user).values('pk')).select_related('reply__message__draft')
+        if self.request.query_params.get('real')=='true':qs=qs.filter(reply__simulated=False,reply__message__simulated=False,reply__message__state='sent')
         if self.request.query_params.get('unread')=='true':qs=qs.filter(is_read=False)
         return qs
     @action(detail=True,methods=['post'],url_path='read')

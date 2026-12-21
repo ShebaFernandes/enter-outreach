@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from crm.models import (Company,Contact,Evidence,BusinessSignal,Campaign,CampaignRecipient,
                         EmailDraft,EmailTemplate,EmailApproval)
-from crm.email_services import generate_draft,decide
+from crm.email_services import generate_draft,decide,submit_draft
 from crm.email_content import sanitize,merge,render_email,validate_content
 from crm.email_ai import validate_plan,gemini_plan
 
@@ -26,17 +26,40 @@ class EmailStudioTests(TestCase):
     def setUp(self):
         self.client=APIClient();self.client.force_authenticate(self.bd)
     def generate(self,**extra):
-        response=self.client.post('/api/v1/email-drafts/generate/',{'recipients':[str(self.recipient.pk)],**extra},format='json')
+        response=self.client.post('/api/v1/email-drafts/generate/',{'recipients':[str(self.recipient.pk)],'confirm_ai_usage':True,**extra},format='json')
         self.assertEqual(response.status_code,200,response.data)
         result=response.data['results'][0]
         self.assertNotIn('error',result,result)
-        return self.client.get('/api/v1/email-drafts/'+result['id']+'/').data
+        draft=self.client.get('/api/v1/email-drafts/'+result['id']+'/').data
+        if draft['status']=='draft':
+            submitted=self.client.post(f"/api/v1/email-drafts/{draft['id']}/submit/",{'expected_revision':draft['revision']},format='json')
+            self.assertEqual(submitted.status_code,200,submitted.data)
+            draft=submitted.data
+        return draft
     def decide(self,draft,decision='approved',**extra):
+        current=EmailDraft.objects.get(pk=draft['id'])
+        if current.status=='draft':
+            submitted=self.client.post(f"/api/v1/email-drafts/{draft['id']}/submit/",{'expected_revision':draft['revision']},format='json')
+            if submitted.status_code!=200:return submitted
         return self.client.post(f"/api/v1/email-drafts/{draft['id']}/decision/",{'expected_revision':draft['revision'],'decision':decision,**extra},format='json')
     def template(self,**extra):
         response=self.client.post('/api/v1/email-templates/',{'name':'Fictional outreach','subject':'Hello {{company_name}}','body_html':'<h2>Hi {{first_name}} {{last_name}}</h2><p>{{designation}} | {{hiring_requirement}} | {{business_trigger}} | {{previous_interaction}}</p><p>{{sender_name}}</p>',**extra},format='json')
         self.assertEqual(response.status_code,201,response.data)
         return response.data
+    def test_job_draft_uses_reviewed_role_without_provider_metadata(self):
+        self.evidence.excerpt='Published vacancy: Machine Learning Engineer - Inference at Fictional Studio Labs. Location: India. Currently listed in the public job API; original posting date is not established.'
+        self.evidence.save()
+        d=self.generate()
+        self.assertIn('Machine Learning Engineer - Inference',d['body_html'])
+        self.assertNotIn('public job API',d['body_html']);self.assertNotIn('original posting date',d['body_html'])
+    def test_old_publication_excluded_and_aging_snapshot_blocks_approval(self):
+        from datetime import timedelta
+        d=self.generate()
+        self.evidence.published_at=timezone.now()-timedelta(days=100);self.evidence.save()
+        self.assertEqual(self.decide(d).status_code,400)
+        from crm.email_services import build_context
+        context=build_context(self.recipient,self.bd,{})
+        self.assertEqual(context['verified_signals'],[])
     def test_mock_grounded_context_usage_and_no_network(self):
         with patch('crm.email_ai.urlopen',side_effect=AssertionError('Network prohibited')):
             d=self.generate(context={'previous_interaction':'You asked for a call next week.'})
@@ -64,14 +87,14 @@ class EmailStudioTests(TestCase):
     def test_intentional_regeneration_new_revision_invalidates_approval(self):
         d=self.generate();self.decide(d)
         r=self.client.post(f"/api/v1/email-drafts/{d['id']}/regenerate/",{'expected_revision':1},format='json')
-        self.assertEqual(r.status_code,200,r.data);self.assertEqual(r.data['revision'],2);self.assertEqual(r.data['status'],'pending')
+        self.assertEqual(r.status_code,200,r.data);self.assertEqual(r.data['revision'],2);self.assertEqual(r.data['status'],'draft')
         self.assertNotEqual(d['body_html'],r.data['body_html'])
         self.assertEqual(EmailApproval.objects.count(),1)
     def test_edit_approved_requires_reapproval_preserves_snapshot(self):
         d=self.generate();self.decide(d)
         old=EmailApproval.objects.get().content_snapshot['subject']
         r=self.client.patch(f"/api/v1/email-drafts/{d['id']}/",{'expected_revision':1,'subject':'An edited subject'},format='json')
-        self.assertEqual(r.status_code,200,r.data);self.assertEqual(r.data['status'],'pending');self.assertEqual(r.data['revision'],2)
+        self.assertEqual(r.status_code,200,r.data);self.assertEqual(r.data['status'],'draft');self.assertEqual(r.data['revision'],2)
         self.assertEqual(EmailApproval.objects.get().content_snapshot['subject'],old)
         self.assertEqual(self.decide(r.data).status_code,200)
         self.assertEqual(EmailApproval.objects.count(),2)
@@ -87,7 +110,7 @@ class EmailStudioTests(TestCase):
         self.assertEqual(r.data['approvals'][0]['reason'],'Needs a more specific CTA')
         self.assertEqual(self.decide(d).status_code,400)
         r=self.client.patch(f"/api/v1/email-drafts/{d['id']}/",{'expected_revision':1,'cta_label':'Learn about ENTER','cta_url':'https://enter.example/'},format='json')
-        self.assertEqual(r.data['status'],'pending')
+        self.assertEqual(r.data['status'],'draft')
     def test_mail_merge_all_variables_escaped(self):
         t=self.template()
         d=self.generate(template_id=t['id'],context={'sender_name':'Alex Sender','hiring_requirement':'Python & AI engineers','previous_interaction':'Meeting <next> week'})
@@ -104,16 +127,16 @@ class EmailStudioTests(TestCase):
         self.assertIn('<h2>Heading</h2>',t['body_html']);self.assertIn('https://images.example/pic.png',t['body_html'])
         d=self.generate(template_id=t['id']);self.assertIn("default-src 'none'",d['preview_html']);self.assertIn('img-src data:',d['preview_html'])
     def test_cta_branding_and_no_subject_header_injection(self):
-        t=self.template(cta_label='Meet ENTER',cta_url='https://enter.example/contact')
+        t=self.template(cta_label='Meet ENTER',cta_url='https://enter.example/contact',body_html='<p>Hello {{first_name}}</p>')
         d=self.generate(template_id=t['id']);self.assertIn('ENTER Recruitment',d['preview_html']);self.assertIn('https://enter.example/contact',d['preview_html'])
         self.assertEqual(self.client.patch(f"/api/v1/email-drafts/{d['id']}/",{'expected_revision':1,'subject':'Hello\nBcc: attacker@example.com'},format='json').status_code,400)
         self.assertEqual(self.client.patch(f"/api/v1/email-drafts/{d['id']}/",{'expected_revision':1,'cta_url':'javascript:alert(1)'},format='json').status_code,400)
     def test_preview_is_recipient_specific_and_does_not_create_draft(self):
-        t=self.template()
+        t=self.template(body_html='<p>Hello {{first_name}} at {{company_name}}</p>')
         r=self.client.post('/api/v1/email-drafts/preview/',{'recipient_id':str(self.recipient.pk),'template_id':t['id']},format='json')
         self.assertEqual(r.status_code,200,r.data);self.assertIn('Jamie',r.data['body_html']);self.assertEqual(EmailDraft.objects.count(),0)
     def test_template_edit_does_not_mutate_existing_draft(self):
-        t=self.template();d=self.generate(template_id=t['id']);self.decide(d)
+        t=self.template(body_html='<p>Hello {{first_name}}</p>');d=self.generate(template_id=t['id']);self.decide(d)
         self.client.patch('/api/v1/email-templates/'+t['id']+'/',{'subject':'Updated {{company_name}}'},format='json')
         r=self.client.get('/api/v1/email-drafts/'+d['id']+'/').data
         self.assertEqual(r['subject'],d['subject']);self.assertEqual(r['status'],'approved')
@@ -129,6 +152,7 @@ class EmailStudioTests(TestCase):
         newsletter=Campaign.objects.create(owner=self.bd,name='Newsletter',kind='newsletter')
         other_recipient=CampaignRecipient.objects.create(campaign=newsletter,contact=other_contact,email=other_contact.email)
         other_draft,_=generate_draft(self.bd,other_recipient.pk)
+        submit_draft(self.bd,other_draft.pk,other_draft.revision)
         r=self.client.post('/api/v1/email-drafts/bulk-decision/',{'items':[{'id':d['id'],'expected_revision':1,'decision':'approved'},{'id':str(other_draft.pk),'expected_revision':99,'decision':'approved'}]},format='json')
         self.assertEqual(r.status_code,200,r.data);self.assertEqual(r.data['results'][0]['status'],'approved');self.assertIn('error',r.data['results'][1])
         self.assertEqual(EmailApproval.objects.count(),1)
@@ -194,12 +218,12 @@ class EmailStudioTests(TestCase):
         self.assertEqual(r.status_code,200,r.data)
         self.assertIn('ENTER news',r.data['preview_html']);self.assertNotIn('<script',r.data['preview_html'])
         self.assertEqual(EmailTemplate.objects.count(),0)
-    @override_settings(AI_PROVIDER='gemini',GEMINI_USAGE_APPROVED=True,GEMINI_API_KEY='fictional-test-key',GEMINI_MODEL='fictional-test-model')
+    @override_settings(AI_PROVIDER='gemini',GEMINI_USAGE_APPROVED=True,GEMINI_API_KEY='fictional-test-key',GEMINI_MODEL='fictional-test-model',GEMINI_DAILY_REQUEST_LIMIT=10,GEMINI_MONTHLY_REQUEST_LIMIT=100,GEMINI_DAILY_BUDGET_USD='0.05',GEMINI_MONTHLY_BUDGET_USD='0.50')
     def test_gemini_adapter_contract_with_mocked_transport(self):
         import json
         from unittest.mock import MagicMock
         reply=MagicMock()
-        reply.__enter__.return_value.read.return_value=json.dumps({'candidates':[{'content':{'parts':[{'text':json.dumps({'opening_style':'warm','signal_ids':[str(self.signal.pk)],'closing_style':'meeting'})}]}}], 'usageMetadata':{'promptTokenCount':12,'candidatesTokenCount':7}}).encode()
+        reply.__enter__.return_value.read.return_value=json.dumps({'candidates':[{'content':{'parts':[{'text':json.dumps({'subject':'Recruitment support','paragraphs':['Hiring a Python engineer.', 'Would support with this search be useful?'],'evidence':[{'signal_id':str(self.signal.pk),'quote':'Hiring a Python engineer.'}]})}]}}], 'usageMetadata':{'promptTokenCount':12,'candidatesTokenCount':7}}).encode()
         with patch('crm.email_ai.urlopen',return_value=reply) as transport:
             d=self.generate()
         self.assertEqual(d['provider'],'gemini');self.assertEqual(d['usage']['input_tokens'],12)
@@ -245,6 +269,7 @@ class DraftConcurrencyTests(TransactionTestCase):
         campaign=Campaign.objects.create(owner=bd,name='Review newsletter',kind='newsletter')
         recipient=CampaignRecipient.objects.create(campaign=campaign,contact=contact,email=contact.email)
         draft,_=generate_draft(bd,recipient.pk)
+        submit_draft(bd,draft.pk,draft.revision)
         def worker():
             close_old_connections()
             try:

@@ -24,6 +24,8 @@ def persist(serializer, actor):
     if isinstance(obj, Lead):
         LeadStatusHistory.objects.create(lead=obj, from_status='', to_status=obj.status, actor=actor, reason='Lead created')
     audit(actor, 'create', obj)
+    if isinstance(obj,(Evidence,BusinessSignal)):
+        for lead in Lead.objects.filter(company=obj.company):rescore(lead,actor)
     return obj
 
 @transaction.atomic
@@ -31,6 +33,8 @@ def update(serializer, actor):
     obj = serializer.save()
     obj.full_clean()
     audit(actor, 'update', obj, {'fields': sorted(serializer.validated_data)})
+    if isinstance(obj,(Evidence,BusinessSignal)):
+        for lead in Lead.objects.filter(company=obj.company):rescore(lead,actor)
     return obj
 
 def locked_lead(lead, actor):
@@ -38,6 +42,8 @@ def locked_lead(lead, actor):
     company = Company.objects.select_for_update().get(pk=lead.company_id)
     if not actor.is_administrator and company.owner_id != actor.pk:
         raise PermissionDenied()
+    if company.canonical_company_id:
+        raise ValidationError('Retained identity history is read-only. Use the canonical company.')
     return Lead.objects.select_for_update(of=('self',)).select_related('company', 'contact').get(pk=lead.pk)
 
 @transaction.atomic
@@ -70,11 +76,11 @@ def assign(lead, actor, owner):
 def rescore(lead, actor):
     lead = locked_lead(lead, actor)
     now = timezone.now()
-    signals = BusinessSignal.objects.filter(company=lead.company, evidence__verification_status=Evidence.Verification.VERIFIED,
+    signals = BusinessSignal.objects.filter(company=lead.company,is_active=True, evidence__verification_status=Evidence.Verification.VERIFIED,
                                              detected_at__lte=now, evidence__detected_at__lte=now).select_related('evidence')
     eligible = {}
     for signal in signals:
-        age = max((now - signal.detected_at).days, (now - signal.evidence.detected_at).days)
+        age = max((now - signal.detected_at).days, (now - signal.evidence.detected_at).days, (now-signal.evidence.published_at).days if signal.evidence.published_at else 0)
         if age > 90:
             continue
         if signal.kind == 'talent' and (signal.candidate_consent_revoked or not signal.candidate_consent_reference or not signal.candidate_consent_expires_at or signal.candidate_consent_expires_at <= now):

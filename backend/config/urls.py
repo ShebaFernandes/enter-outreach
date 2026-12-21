@@ -7,7 +7,11 @@ from crm.schema import schema_view, documentation
 from crm.discovery_views import DiscoveryViewSet, CampaignViewSet, discovery_schedule
 from crm.email_views import DraftViewSet, TemplateViewSet
 from crm.delivery_views import (AccountViewSet, MessageViewSet, ReplyViewSet, ConversationViewSet, SuppressionViewSet, NotificationViewSet, delivery_settings, verify_contact, dns_check, unsubscribe)
+from crm.opportunity_views import OpportunitiesViewSet
+from crm.workspace_views import WorkspaceViewSet
 router = DefaultRouter()
+router.register('workspace',WorkspaceViewSet,basename='workspace')
+router.register('opportunities',OpportunitiesViewSet,basename='opportunity')
 router.register('email-accounts',AccountViewSet,basename='email-account')
 router.register('messages',MessageViewSet,basename='message')
 router.register('replies',ReplyViewSet,basename='reply')

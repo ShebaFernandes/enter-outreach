@@ -58,6 +58,9 @@ class FinalWorkflowTest(TestCase):
         detail = self.client.get('/api/v1/email-drafts/' + draft_id + '/').data
         self.assertNotIn('{{', detail['body_html'])
         self.assertIn('Taylor Review', detail['body_html'])
+        self.assertEqual(detail['status'],'draft')
+        self.assertEqual(self.client.post('/api/v1/'+f'email-drafts/{draft_id}/decision/', {'expected_revision':1,'decision':'approved'},format='json').status_code,400)
+        post(f'email-drafts/{draft_id}/submit/', {'expected_revision':1})
         post(f'email-drafts/{draft_id}/decision/', {'expected_revision': 1, 'decision': 'approved'})
         account = post('email-accounts/connect-mock/', {'email': 'final@enter.example', 'display_name': 'ENTER BD'})
         queue = {'account_id': account['id'], 'items': [{'id': draft_id, 'expected_revision': 1}]}
