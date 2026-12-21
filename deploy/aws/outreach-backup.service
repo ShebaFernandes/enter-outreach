@@ -1,0 +1,10 @@
+[Unit]
+Description=ENTER Outreach off-host PostgreSQL backup
+After=docker.service network-online.target
+OnFailure=outreach-alert.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/enter-outreach/operations.env
+ExecStart=/bin/sh /opt/enter-outreach/current/deploy/aws/backup-production.sh
+UMask=0077

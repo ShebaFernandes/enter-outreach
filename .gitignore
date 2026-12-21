@@ -1,0 +1,48 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Local database
+db.sqlite3
+
+# Frontend
+node_modules/
+dist/
+
+# Testing
+.pytest_cache/
+.coverage
+
+# macOS
+.DS_Store
+# Local credentials, certificates and build metadata
+*.pem
+*.key
+*.p12
+*.tsbuildinfo
+
+# Private production configuration and backups
+deploy/**/.env.production
+*.dump
+*.backup
+
+# Private local database recovery material
+.local-backups/
+
+# Local validation artifacts and provider/deployment receipts (retain on disk)
+docs/**/*.png
+docs/**/*.jpg
+docs/**/*.jpeg
+docs/**/*.html
+docs/**/*.gz
+docs/**/*.json
+docs/**/*.txt
+docs/**/*.sha256
+!docs/openapi.json
+!docs/manager-templates/approved-templates.json

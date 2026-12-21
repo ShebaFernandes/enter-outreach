@@ -1,0 +1,79 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OutreachBucketLocation",
+      "Effect": "Allow",
+      "Action": "s3:GetBucketLocation",
+      "Resource": "arn:aws:s3:::enter-prod-mumbai-backups-431988153216"
+    },
+    {
+      "Sid": "ListOnlyOutreachPrefix",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::enter-prod-mumbai-backups-431988153216",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "outreach/production/backups/",
+            "outreach/production/backups/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "OutreachBackupReadWriteOnly",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::enter-prod-mumbai-backups-431988153216/outreach/production/backups/*"
+    },
+    {
+      "Sid": "DenyS3OutsideApprovedResources",
+      "Effect": "Deny",
+      "Action": "s3:*",
+      "NotResource": [
+        "arn:aws:s3:::enter-prod-mumbai-backups-431988153216",
+        "arn:aws:s3:::enter-prod-mumbai-backups-431988153216/outreach/production/backups/*"
+      ]
+    },
+    {
+      "Sid": "DenyListingOtherPrefixes",
+      "Effect": "Deny",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::enter-prod-mumbai-backups-431988153216",
+      "Condition": {
+        "StringNotLike": {
+          "s3:prefix": [
+            "outreach/production/backups/",
+            "outreach/production/backups/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "DenyEveryOtherOperation",
+      "Effect": "Deny",
+      "NotAction": [
+        "s3:GetBucketLocation",
+        "s3:ListBucket",
+        "s3:PutObject",
+        "s3:GetObject"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RequireTLS",
+      "Effect": "Deny",
+      "Action": "s3:*",
+      "Resource": "*",
+      "Condition": {
+        "Bool": {
+          "aws:SecureTransport": "false"
+        }
+      }
+    }
+  ]
+}

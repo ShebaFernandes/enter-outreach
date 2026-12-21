@@ -1,0 +1,19 @@
+FROM enter-outreach-release:20261219-hunter-improvements-01
+USER root
+COPY --chown=10001:10001 backend/crm/discovery_providers.py /app/backend/crm/discovery_providers.py
+COPY --chown=10001:10001 backend/crm/opportunity_discovery.py /app/backend/crm/opportunity_discovery.py
+COPY --chown=10001:10001 backend/crm/delivery.py /app/backend/crm/delivery.py
+COPY --chown=10001:10001 backend/crm/delivery_views.py /app/backend/crm/delivery_views.py
+COPY --chown=10001:10001 backend/crm/opportunity_views.py /app/backend/crm/opportunity_views.py
+COPY --chown=10001:10001 backend/crm/workspace_views.py /app/backend/crm/workspace_views.py
+COPY --chown=10001:10001 backend/crm/campaigns.py /app/backend/crm/campaigns.py
+COPY --chown=10001:10001 backend/crm/opportunities.py /app/backend/crm/opportunities.py
+COPY --chown=10001:10001 backend/crm/free_discovery.py /app/backend/crm/free_discovery.py
+COPY --chown=10001:10001 backend/crm/management/commands/run_outreach_worker.py /app/backend/crm/management/commands/run_outreach_worker.py
+COPY --chown=10001:10001 backend/crm/free_company_discovery.py /app/backend/crm/free_company_discovery.py
+COPY --chown=10001:10001 backend/crm/settings_status.py /app/backend/crm/settings_status.py
+COPY --chown=10001:10001 backend/config/settings_production.py /app/backend/config/settings_production.py
+RUN rm -rf /app/frontend/dist
+COPY --chown=10001:10001 frontend/dist/ /app/frontend/dist/
+USER outreach
+WORKDIR /app/backend

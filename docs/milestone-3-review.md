@@ -1,0 +1,33 @@
+# Milestone 3 — Email Studio
+
+Review at http://127.0.0.1:59738/ using the existing login. Refresh the tab, then choose **Email Studio**. Two reusable templates and a pending mock draft are available in “Milestone 3 demo · Email Studio”. Demo CTA links use fictional `enter.example`; replace them with your approved ENTER website destination when configuring a real template.
+
+## Quick review
+
+- **Drafts:** open the demo email. Review its company, contact, verified source excerpts and reason for outreach beside the ENTER-branded preview. Edit the subject/rich-text body, headings, paragraphs, lists, links, image URLs and optional CTA. Save to update the preview. Remote images are blocked by default; loading them explicitly makes browser requests to those image hosts.
+- **Generate drafts:** choose campaign recipients and Mock AI or a saved template. Preview individual recipients, then generate selected drafts. Optional known hiring requirements, previous interactions and sender names are labelled as user-provided context. Bulk context applies to every selected recipient; leave it blank unless it is shared. No previous emails are invented from draft history.
+- **Templates:** create outreach emails or newsletters. Use `{{first_name}}`, `{{last_name}}`, `{{company_name}}`, `{{designation}}`, `{{hiring_requirement}}`, `{{business_trigger}}`, `{{previous_interaction}}`, `{{sender_name}}` in text. Unknown optional values merge to empty strings. Variables in URLs/HTML attributes are rejected. Refresh layout preview to see branding; Generate drafts provides actual recipient previews.
+- **Approvals:** select pending drafts after reviewing each recipient, confirm review and approve selected. The backend validates each item separately and reports failures individually. Individual drafts support approval or rejection with a note. History retains the exact content/context and reviewer for each decided revision.
+- **Discovery/Campaigns:** open a Discovery record, select a compatible campaign and generate its contact’s draft; or select existing campaign recipients and generate their drafts. Talent-trigger companies and talent campaigns remain blocked.
+
+## Simple implementation
+
+Only EmailTemplate, EmailDraft and EmailApproval were added to the existing crm app. One database-constrained draft exists per campaign recipient. Repeated generation returns the existing draft unchanged; **Generate intentional revision** increments its revision and clears approval. Actual edits do the same. Optimistic revision checks reject stale edits/decisions; row locks prevent concurrent duplicate drafts or approvals. Editing a template does not mutate already-generated drafts.
+
+Mock personalisation uses only stored company/contact details, administrator-verified signal excerpts and explicitly supplied context. Unverified signals are omitted from the email and merge variables; a generic introduction is used when no verified signal exists. Facts used in a draft are retained with source references. Approval rechecks recipient eligibility, ownership, email snapshots, source verification/content, company/contact details and resolved merge fields. Rejected drafts can be revised for another review. BD users may approve their own scoped drafts in this local MVP; no second-reviewer separation is enforced.
+
+HTML is sanitized with pinned nh3 0.3.8 before storage. Only simple email tags, safe absolute HTTP(S) URLs and a small attribute allowlist survive. HTML/CSS from pasted editor content is converted to plain text. The preview uses a sandboxed iframe with restrictive CSP; no script execution is enabled. Images remain placeholders in the composer. The logo is the existing ENTER-style wordmark rendered locally; no remote logo is fetched. This is a simple email layout, not a promise of identical rendering in every email client.
+
+A small Gemini REST adapter is prepared and covered by mocked-transport tests. It uses structured JSON to select styles and existing verified evidence IDs; factual prose is assembled from the supplied facts rather than accepting invented free-form claims. Default AI_PROVIDER is mock and GEMINI_USAGE_APPROVED is false in server settings. Web requests cannot enable Gemini or supply API keys. No live Gemini request occurred. Future activation needs explicit approval, local key/model configuration and a budget review. Usage shown on the stored draft is per current generation, not a complete billing ledger; mock/template usage is zero. [Gemini generateContent](https://ai.google.dev/api/generate-content), [structured output](https://ai.google.dev/gemini-api/docs/structured-output), [sanitizer documentation](https://nh3.readthedocs.io/en/latest/).
+
+New API routes: `/api/v1/email-templates/` (list/create/detail/edit), `preview/`, `variables/`; `/api/v1/email-drafts/` (list/detail/edit), `generate/`, `preview/`, `recipients/`, `from-discovery/`, `{id}/regenerate/`, `{id}/decision/`, `bulk-decision/`. Lists support search/pagination and draft status/campaign filtering. Approval history is included in draft details. OpenAPI and local API docs are updated.
+
+## Checks and limits
+
+PostgreSQL migration 0003 applied locally. TypeScript/Vite build and Python dependency compatibility checks pass. Live HTTP through the React proxy passed session/CSRF, templates/newsletter, individual previews, mock generation, deduplication, exact-revision approval, edit invalidation/history, schema and readiness. Browser opening verified the login page; authenticated rich-text interactions have not been automated end-to-end and should be included in your visual review.
+
+Focused regression command: `backend/.venv/bin/python backend/manage.py test crm --noinput --verbosity 1`. **73 tests passed in 4.372 seconds** on isolated PostgreSQL `test_enter_outreach_phase1`, created and destroyed by Django. Migration drift check: no changes detected.
+
+Bulk generation is limited to 50 recipients per request; bulk review to 25. Templates UI shows up to 100 templates. Unknown interactions/hiring details are not inferred. Only the current draft revision plus immutable approval snapshots are retained; there is no separate full edit-version table. Approved drafts are stored decisions, not send authorization: future sending must revalidate approval, recipient eligibility, suppression and limits at execution time. No sending route, Gmail connection, inbox, follow-up execution or unsubscribe system was introduced in this milestone. Existing Discovery scheduling remains separate and mock-only.
+
+All work stayed in the outreach project and local database. No real emails, paid AI calls, production deployment, recruiter access or Git push. Stop here for review.
